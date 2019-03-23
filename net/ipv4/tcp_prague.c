@@ -137,8 +137,17 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 		ca->acked_bytes_total += acked_bytes;
 		ca->prior_snd_una = tp->snd_una;
 
-		if (flags & CA_ACK_ECE)
-			ca->acked_bytes_ecn += acked_bytes;
+		if (tp->ecn_flags & TCP_ACCECN_OK) {
+			ca->acked_bytes_ecn +=
+				tp->delivered_ce * inet_csk(sk)->icsk_ack.rcv_mss;
+		} else if (flags & CA_ACK_ECE) {
+			ca->acked_bytes_ecn +=
+				sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece ?
+				/* If that sysctl is turned on, then we received
+				 * at most one ECE per CE.
+				 */
+				inet_csk(sk)->icsk_ack.rcv_mss : acked_bytes;
+		}
 	}
 
 	/* Expired RTT */

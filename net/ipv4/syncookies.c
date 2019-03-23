@@ -286,7 +286,8 @@ bool cookie_accecn_ok(const struct tcphdr *th)
 	 * [...] if the ACK contains an ACE field with the value 0b010 to
          * 0b111 (decimal 2 to 7).
          */
-	return th->ae && (th->cwr || th->ae);
+	/* We don't need to check for > 7 as ACE is on 3 bits */
+	return tcp_accecn_ace(th) >= 2;
 }
 EXPORT_SYMBOL(cookie_accecn_ok);
 

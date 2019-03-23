@@ -59,6 +59,9 @@ MODULE_PARM_DESC(prague_ect, "send packet with ECT(prague_ect)");
 /* We currently do not allow this to change through sysfs */
 module_param(prague_ect, int, 0444);
 
+static int prague_ecn_plus_plus __read_mostly = 0;
+MODULE_PARM_DESC(prague_ecn_plus_plus, "set ECT on control packets");
+module_param(prague_ecn_plus_plus, int, 0444);
 
 static struct tcp_congestion_ops prague_reno;
 
@@ -282,6 +285,8 @@ static int __init prague_register(void)
 
 	if (prague_ect)
 		prague.flags |= TCP_CONG_WANTS_ECT_1;
+	if (!prague_ecn_plus_plus)
+		prague.flags &= ~TCP_CONG_NEEDS_ECN;
 
 	return tcp_register_congestion_control(&prague);
 }

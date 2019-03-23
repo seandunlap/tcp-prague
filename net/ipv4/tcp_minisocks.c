@@ -397,7 +397,14 @@ EXPORT_SYMBOL(tcp_openreq_init_rwin);
 static void tcp_ecn_openreq_child(struct tcp_sock *tp,
 				  const struct request_sock *req)
 {
-	tp->ecn_flags = inet_rsk(req)->ecn_ok ? TCP_ECN_OK : 0;
+	struct inet_request_sock *irsk = inet_rsk(req);
+
+	tp->ecn_flags = irsk->ecn_ok ? TCP_ECN_OK : 0;
+	if (irsk->accecn_ok) {
+		tp->ecn_flags |= TCP_ACCECN_OK;
+		tcp_accecn_init_counters(tp);
+		tp->received_ce += req->ce_marked;
+	}
 }
 
 void tcp_ca_openreq_child(struct sock *sk, const struct dst_entry *dst)

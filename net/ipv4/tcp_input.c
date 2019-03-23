@@ -6339,6 +6339,14 @@ static void tcp_ecn_create_request(struct request_sock *req,
 	bool ect, ecn_ok;
 	u32 ecn_ok_dst;
 
+	if (tcp_accecn_syn_requested(th) && net->ipv4.sysctl_tcp_ecn>=4) {
+		inet_rsk(req)->ecn_ok = 1;
+		inet_rsk(req)->accecn_ok = 1;
+		if (INET_ECN_is_ce(TCP_SKB_CB(skb)->ip_dsfield))
+			req->ce_marked = 1;
+		return;
+	}
+
 	if (!th_ecn)
 		return;
 
@@ -6372,6 +6380,8 @@ static void tcp_openreq_init(struct request_sock *req,
 	ireq->wscale_ok = rx_opt->wscale_ok;
 	ireq->acked = 0;
 	ireq->ecn_ok = 0;
+	ireq->accecn_ok = 0;
+	req->ce_marked = 0;
 	ireq->ir_rmt_port = tcp_hdr(skb)->source;
 	ireq->ir_num = ntohs(tcp_hdr(skb)->dest);
 	ireq->ir_mark = inet_request_mark(sk, skb);

@@ -63,6 +63,11 @@ static int prague_ecn_plus_plus __read_mostly = 0;
 MODULE_PARM_DESC(prague_ecn_plus_plus, "set ECT on control packets");
 module_param(prague_ecn_plus_plus, int, 0444);
 
+static char *prague_ca_fallback __read_mostly = "cubic";
+MODULE_PARM_DESC(prague_ca_fallback, "CC to use if AccECN is not supported");
+module_param(prague_ca_fallback, charp, 0644);
+
+
 static struct tcp_congestion_ops prague_reno;
 
 static void prague_reset(const struct tcp_sock *tp, struct prague *ca)
@@ -71,6 +76,20 @@ static void prague_reset(const struct tcp_sock *tp, struct prague *ca)
 
 	ca->acked_bytes_ecn = 0;
 	ca->acked_bytes_total = 0;
+}
+
+static void prague_release(struct sock *sk)
+{
+	struct tcp_sock *tp = tcp_sk(sk);
+
+	tp->ecn_flags &= ~TCP_ECN_ECT_1;
+}
+
+static void prague_fallback_to_ca(struct sock *sk)
+{
+	INET_ECN_dontxmit(sk);
+	prague_release(sk);
+	tcp_set_congestion_control(sk, prague_ca_fallback, true, true);
 }
 
 static void prague_init(struct sock *sk)
@@ -97,19 +116,7 @@ static void prague_init(struct sock *sk)
 		prague_reset(tp, ca);
 		return;
 	}
-
-	/* No ECN support? Fall back to Reno. Also need to clear
-	 * ECT from sk since it is set during 3WHS for prague.
-	 */
-	inet_csk(sk)->icsk_ca_ops = &prague_reno;
-	INET_ECN_dontxmit(sk);
-}
-
-static void prague_release(struct sock *sk)
-{
-	struct tcp_sock *tp = tcp_sk(sk);
-
-	tp->ecn_flags &= ~TCP_ECN_ECT_1;
+	prague_fallback_to_ca(sk);
 }
 
 static u32 prague_ssthresh(struct sock *sk)

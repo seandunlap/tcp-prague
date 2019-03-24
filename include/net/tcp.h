@@ -2220,8 +2220,9 @@ void clean_acked_data_disable(struct inet_connection_sock *icsk);
 /* To avoid/detect middlebox interference, not all counters start at 0 */
 static inline void tcp_accecn_init_counters(struct tcp_sock *tp)
 {
-    tp->delivered_ce = TCP_ACCECN_CEP_INIT;
-    tp->received_ce = TCP_ACCECN_CEP_INIT;
+	tp->delivered_ce = TCP_ACCECN_CEP_INIT;
+	tp->received_ce = TCP_ACCECN_CEP_INIT;
+	tp->received_ce_tx = TCP_ACCECN_CEP_INIT;
 }
 
 #endif	/* _TCP_H */

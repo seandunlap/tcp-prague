@@ -863,7 +863,7 @@ struct tcp_skb_cb {
 
 static inline u8 tcp_accecn_skb_cb_ace(const struct sk_buff *skb)
 {
-	return (TCP_SKB_CB(skb)->tcp_res_flags & TCPHDR_AE) << 3
+	return (TCP_SKB_CB(skb)->tcp_res_flags & TCPHDR_AE) << 2
 		| ((TCP_SKB_CB(skb)->tcp_flags
 		    & (TCPHDR_ECE | TCPHDR_CWR)) >> 6);
 }

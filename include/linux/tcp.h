@@ -492,7 +492,6 @@ static inline u16 tcp_mss_clamp(const struct tcp_sock *tp, u16 mss)
 
 static inline u8 tcp_accecn_ace(const struct tcphdr *th)
 {
-	/* Shift until ECE, then mask the 3 ACE bits */
-	return (tcp_flag_word(th) >> 22) & ((1 << 3) - 1);
+	return (th->ae << 2) | (th->cwr << 1) | th->ece;
 }
 #endif	/* _LINUX_TCP_H */

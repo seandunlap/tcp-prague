@@ -37,6 +37,8 @@
 
 struct prague {
 	u64 prague_alpha;	/* This holds alpha << prague_shift_g */
+	u32 delivered;
+	u32 delivered_ce;
 	u32 acked_bytes_ecn;
 	u32 acked_bytes_total;
 	u32 prior_snd_una;
@@ -148,8 +150,10 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 		ca->prior_snd_una = tp->snd_una;
 
 		if (tp->ecn_flags & TCP_ACCECN_OK) {
-			ca->acked_bytes_ecn +=
-				tp->delivered_ce * inet_csk(sk)->icsk_ack.rcv_mss;
+			u32 delta_ce = tp->delivered_ce - ca->delivered_ce;
+			u32 delta_packets = tp->delivered - ca->delivered;
+			u32 avg_psize = delta_packets / acked_bytes;
+			ca->acked_bytes_ecn += delta_ce * avg_psize;
 		} else if (flags & CA_ACK_ECE) {
 			ca->acked_bytes_ecn +=
 				sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece ?
@@ -159,6 +163,8 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 				inet_csk(sk)->icsk_ack.rcv_mss : acked_bytes;
 		}
 	}
+	ca->delivered = tp->delivered;
+	ca->delivered_ce = tp->delivered_ce;
 
 	/* Expired RTT */
 	if (!before(tp->snd_una, ca->next_seq)) {

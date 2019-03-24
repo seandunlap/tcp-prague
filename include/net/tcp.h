@@ -363,7 +363,7 @@ static inline void tcp_dec_quickack_mode(struct sock *sk,
 #define	TCP_ECN_QUEUE_CWR	0x02
 #define	TCP_ECN_DEMAND_CWR	0x04
 #define	TCP_ECN_SEEN		0x08
-#define	TCP_ACCECN_OK	0x10
+#define	TCP_ACCECN_OK		0x10
 
 enum tcp_tw_status {
 	TCP_TW_SUCCESS = 0,

@@ -277,8 +277,6 @@ static void __tcp_ecn_check_ce(struct sock *sk, const struct sk_buff *skb)
 			tcp_enter_quickack_mode(sk, 2);
 		break;
 	case INET_ECN_CE:
-		/* Update the received counter */
-		++tp->received_ce;
 		if (tcp_ca_needs_ecn(sk))
 			tcp_ca_event(sk, CA_EVENT_ECN_IS_CE);
 
@@ -5536,6 +5534,8 @@ void tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
 
 	/* TCP congestion window tracking */
 	trace_tcp_probe(sk, skb);
+
+	tp->received_ce += INET_ECN_is_ce(TCP_SKB_CB(skb)->ip_dsfield);
 
 	tcp_mstamp_refresh(tp);
 	if (unlikely(!sk->sk_rx_dst))

@@ -2,11 +2,12 @@
  *
  * This congestion-control, part of the L4S architecture, achieves low loss,
  * low latency and scalable throughput when used in combination with AQMs such
- * as DualPI2.
+ * as DualPI2, CurvyRED, or even fq_codel with a low ce_threshold for the
+ * L4S flows.
  *
  * This is heavily based on DCTCP, albeit aimed to be used over the public
  * internet over paths supporting the L4S codepoint---ECT(1), and thus
- * implements the safety requirements listed in:
+ * implements the safety requirements listed in Appendix A of:
  * https://tools.ietf.org/html/draft-ietf-tsvwg-ecn-l4s-id-06#page-23
  *
  * Authors:
@@ -44,28 +45,28 @@ struct prague {
 	u32 prior_snd_una;
 	u32 prior_rcv_nxt;
 	u32 next_seq;
-	u32 ce_state;
 	u32 loss_cwnd;
 };
 
 static unsigned int prague_shift_g __read_mostly = 4; /* g = 1/2^4 */
+static unsigned int prague_alpha_on_init __read_mostly = PRAGUE_MAX_ALPHA;
+static int prague_ect __read_mostly = 1;
+static int prague_ecn_plus_plus __read_mostly = 0;
+static char *prague_ca_fallback __read_mostly = "cubic";
+
 MODULE_PARM_DESC(prague_shift_g, "gain parameter for alpha EWMA");
 module_param(prague_shift_g, uint, 0644);
 
-static unsigned int prague_alpha_on_init __read_mostly = PRAGUE_MAX_ALPHA;
 MODULE_PARM_DESC(prague_alpha_on_init, "initial alpha value");
 module_param(prague_alpha_on_init, uint, 0644);
 
-static int prague_ect __read_mostly = 1;
 MODULE_PARM_DESC(prague_ect, "send packet with ECT(prague_ect)");
 /* We currently do not allow this to change through sysfs */
 module_param(prague_ect, int, 0444);
 
-static int prague_ecn_plus_plus __read_mostly = 0;
 MODULE_PARM_DESC(prague_ecn_plus_plus, "set ECT on control packets");
 module_param(prague_ecn_plus_plus, int, 0444);
 
-static char *prague_ca_fallback __read_mostly = "cubic";
 MODULE_PARM_DESC(prague_ca_fallback, "CC to use if AccECN is not supported");
 module_param(prague_ca_fallback, charp, 0644);
 
@@ -78,18 +79,26 @@ static void prague_reset(const struct tcp_sock *tp, struct prague *ca)
 
 	ca->acked_bytes_ecn = 0;
 	ca->acked_bytes_total = 0;
+	ca->delivered_ce = tp->delivered_ce;
+	ca->delivered = tp->delivered;
 }
 
 static void prague_release(struct sock *sk)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 
-	tp->ecn_flags &= ~TCP_ECN_ECT_1;
+	/* We forced the use of ECT(x), disable this before switching CC */
+	INET_ECN_dontxmit(sk);
+	if (prague_ect)
+		/* TODO(otilmans) if we allow that param to be 0644 then we'll
+		 * need to deal with that here and not unconditionally reset
+		 * the flag (e.g., could have been set by bpf prog)
+		 */
+		tp->ecn_flags &= ~TCP_ECN_ECT_1;
 }
 
 static void prague_fallback_to_ca(struct sock *sk)
 {
-	INET_ECN_dontxmit(sk);
 	prague_release(sk);
 	tcp_set_congestion_control(sk, prague_ca_fallback, true, true);
 }
@@ -98,26 +107,26 @@ static void prague_init(struct sock *sk)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
 
-	if ((tp->ecn_flags & TCP_ECN_OK) ||
+	if ((tp->ecn_flags & TCP_ACCECN_OK) ||
 	    (sk->sk_state == TCP_LISTEN ||
-	     sk->sk_state == TCP_CLOSE)) {
+	     sk->sk_state == TCP_CLOSE) ||
+	    sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece) {
 		struct prague *ca = inet_csk_ca(sk);
 
 		ca->prior_snd_una = tp->snd_una;
 		ca->prior_rcv_nxt = tp->rcv_nxt;
-
 		ca->prague_alpha =
 			((u64)min(prague_alpha_on_init, PRAGUE_MAX_ALPHA))
 			<< prague_shift_g;
-
 		ca->loss_cwnd = 0;
-		ca->ce_state = 0;
 
-		tp->ecn_flags |= TCP_ECN_ECT_1;
+		if (prague_ect)
+			tp->ecn_flags |= TCP_ECN_ECT_1;
 
 		prague_reset(tp, ca);
 		return;
 	}
+	/* Cannot use Prague without AccECN or the unreliable fallback */
 	prague_fallback_to_ca(sk);
 }
 
@@ -150,18 +159,32 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 		ca->prior_snd_una = tp->snd_una;
 
 		if (tp->ecn_flags & TCP_ACCECN_OK) {
-			u32 delta_ce = tp->delivered_ce - ca->delivered_ce;
-			u32 delta_packets = tp->delivered - ca->delivered;
-			u32 avg_psize = delta_packets / acked_bytes;
-			ca->acked_bytes_ecn += delta_ce * avg_psize;
-		} else if (flags & CA_ACK_ECE) {
+			const u32 d_ce = tp->delivered_ce - ca->delivered_ce;
+			const u32 d_packets = tp->delivered - ca->delivered;
+			/* TODO(otilmans) figure out a way to get rid of the
+			 * following division in the TCP fast path.
+			 */
+			const u32 avg_psize = d_packets / acked_bytes;
+
+			ca->acked_bytes_ecn += d_ce * avg_psize;
+		} else if (sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece
+			   && (flags & CA_ACK_ECE)) {
+			/* That fallback force the sending of exactlyone ECE
+			 * per received CE mark (some can get lost in transit
+			 * hence the 'unreliable'). Increase the ecn byte
+			 * counter by estimating the upper bound on the size
+			 * of the CE payload, i.e., at most one MSS.
+			 */
 			ca->acked_bytes_ecn +=
-				sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece ?
-				/* If that sysctl is turned on, then we received
-				 * at most one ECE per CE.
-				 */
-				inet_csk(sk)->icsk_ack.rcv_mss : acked_bytes;
+				min(inet_csk(sk)->icsk_ack.rcv_mss,
+				    (u16)acked_bytes);
 		}
+		/* TODO(otilmans) we maybe want to fallback to CAxx here if the
+		 * sysctl is disabled mid-connection.
+		 * If AccECN eventually implements a signal to specifiy
+		 * DCTCP-like feedback, then we could also backport those
+		 * estimates here.
+		 */
 	}
 	ca->delivered = tp->delivered;
 	ca->delivered_ce = tp->delivered_ce;
@@ -216,23 +239,12 @@ static void prague_state(struct sock *sk, u8 new_state)
 
 static void prague_cwnd_event(struct sock *sk, enum tcp_ca_event ev)
 {
-	struct prague *ca = inet_csk_ca(sk);
-
-	switch (ev) {
-	case CA_EVENT_ECN_IS_CE:
-	case CA_EVENT_ECN_NO_CE:
-		dctcp_ece_ack_update(sk, ev, &ca->prior_rcv_nxt, &ca->ce_state);
-		break;
-	case CA_EVENT_LOSS:
-		/* React to a RTO if no other loss-related events happened
-		 * during this window.
-		 */
+	/* React to a RTO if no other loss-related events happened
+	 * during this window.
+	 */
+	if (ev == CA_EVENT_LOSS)
 		prague_react_to_loss(sk);
-		break;
-	default:
-		/* Don't care for the rest. */
-		break;
-	}
+	/* We do not need to maintain DCTCP's state machine here */
 }
 
 static size_t prague_get_info(struct sock *sk, u32 ext, int *attr,
@@ -248,7 +260,6 @@ static size_t prague_get_info(struct sock *sk, u32 ext, int *attr,
 		memset(&info->prague, 0, sizeof(info->prague));
 		if (inet_csk(sk)->icsk_ca_ops != &prague_reno) {
 			info->prague.prague_enabled = 1;
-			info->prague.prague_ce_state = (u16) ca->ce_state;
 			info->prague.prague_alpha =
 				ca->prague_alpha >> prague_shift_g;
 			info->prague.prague_ab_ecn = ca->acked_bytes_ecn;
@@ -281,15 +292,6 @@ static struct tcp_congestion_ops prague __read_mostly = {
 	.flags		= TCP_CONG_NEEDS_ECN | TCP_CONG_NON_RESTRICTED,
 	.owner		= THIS_MODULE,
 	.name		= "prague",
-};
-
-static struct tcp_congestion_ops prague_reno __read_mostly = {
-	.ssthresh	= tcp_reno_ssthresh,
-	.cong_avoid	= tcp_reno_cong_avoid,
-	.undo_cwnd	= tcp_reno_undo_cwnd,
-	.get_info	= prague_get_info,
-	.owner		= THIS_MODULE,
-	.name		= "prague-reno",
 };
 
 static int __init prague_register(void)

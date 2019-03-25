@@ -202,7 +202,6 @@ struct tcp_bbr_info {
 
 struct tcp_prague_info {
 	__u16	prague_enabled;
-	__u16	prague_ce_state;
 	__u32	prague_alpha;
 	__u32	prague_ab_ecn;
 	__u32	prague_ab_tot;

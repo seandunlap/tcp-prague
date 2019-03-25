@@ -2216,6 +2216,7 @@ void clean_acked_data_disable(struct inet_connection_sock *icsk);
 
 /* See draft-ietf-tcpm-accurate-ecn for the latest values */
 #define TCP_ACCECN_CEP_INIT 5
+#define TCP_ACCECN_CEP_MAX_DELTA 6
 
 /* To avoid/detect middlebox interference, not all counters start at 0 */
 static inline void tcp_accecn_init_counters(struct tcp_sock *tp)

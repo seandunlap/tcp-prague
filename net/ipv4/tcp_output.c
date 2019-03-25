@@ -377,7 +377,7 @@ static void tcp_accecn_update_counter(struct tcphdr *th, struct tcp_sock *tp)
 {
 	u32 diff = tp->received_ce - tp->received_ce_tx;
 
-	tp->received_ce_tx += min_t(u32, diff, 6);
+	tp->received_ce_tx += min_t(u32, diff, TCP_ACCECN_CEP_MAX_DELTA);
 	th->ece = tp->received_ce_tx;
 	th->cwr = tp->received_ce_tx >> 1;
 	th->ae = tp->received_ce_tx >> 2;
@@ -1202,6 +1202,10 @@ static int __tcp_transmit_skb(struct sock *sk, struct sk_buff *skb,
 		tcp_update_skb_after_send(sk, oskb, prior_wstamp);
 		tcp_rate_skb_sent(sk, oskb);
 	}
+	if ((tp->ecn_flags & TCP_ACCECN_OK)
+	    && tp->received_ce_tx != tp->received_ce)
+		/* Ensure we'll eventually send the final received_ce value */
+		tcp_send_delayed_ack(sk);
 	return err;
 }
 

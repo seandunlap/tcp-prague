@@ -125,6 +125,8 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	newcheck = ~csum_fold((__force __wsum)((__force u32)th->check +
 					       (__force u32)delta));
 
+	const u8 reset_cwr =
+		!sock_net(skb->sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece;
 	while (skb->next) {
 		th->fin = th->psh = 0;
 		th->check = newcheck;
@@ -145,7 +147,8 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 
 		th->seq = htonl(seq);
 
-		if (!(skb_shinfo(skb)->gso_type & SKB_GSO_TCP_ACCECN))
+		if (!(skb_shinfo(skb)->gso_type & SKB_GSO_TCP_ACCECN)
+		    && reset_cwr)
 			th->cwr = 0;
 	}
 

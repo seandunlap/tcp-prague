@@ -164,7 +164,7 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 			/* TODO(otilmans) figure out a way to get rid of the
 			 * following division in the TCP fast path.
 			 */
-			const u32 avg_psize = d_packets / acked_bytes;
+			const u32 avg_psize = acked_bytes / d_packets;
 
 			ca->acked_bytes_ecn += d_ce * avg_psize;
 		} else if (sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece

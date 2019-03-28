@@ -69,6 +69,7 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	struct sk_buff *gso_skb = skb;
 	__sum16 newcheck;
 	bool ooo_okay, copy_destructor;
+	u8 reset_cwr;
 
 	th = tcp_hdr(skb);
 	thlen = th->doff * 4;
@@ -125,8 +126,8 @@ struct sk_buff *tcp_gso_segment(struct sk_buff *skb,
 	newcheck = ~csum_fold((__force __wsum)((__force u32)th->check +
 					       (__force u32)delta));
 
-	const u8 reset_cwr =
-		!sock_net(skb->sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece;
+	reset_cwr = !(sock_net(skb->sk)->
+		      ipv4.sysctl_tcp_force_peer_unreliable_ece);
 	while (skb->next) {
 		th->fin = th->psh = 0;
 		th->check = newcheck;
@@ -246,7 +247,7 @@ found:
 	/* Include the IP ID check below from the inner most IP hdr */
 	flush = NAPI_GRO_CB(p)->flush;
 	flush |= (__force int)((flags ^ tcp_flag_word(th2)) &
-		  ~(TCP_FLAGS_AE | TCP_FLAG_CWR | TCP_FLAG_ECE
+		  ~(TCP_FLAG_AE | TCP_FLAG_CWR | TCP_FLAG_ECE
 		    | TCP_FLAG_FIN | TCP_FLAG_PSH));
 	flush |= (__force int)(th->ack_seq ^ th2->ack_seq);
 	for (i = sizeof(*th); i < thlen; i += 4)

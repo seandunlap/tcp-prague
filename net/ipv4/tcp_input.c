@@ -321,21 +321,23 @@ static void tcp_ecn_rcv_synack(struct tcp_sock *tp, const struct tcphdr *th)
 	switch (tcp_accecn_ace(th)) {
 	case 0:
 	case 7:
-		if ((tp->ecn_flags & TCP_ECN_OK) && (!th->ece || th->cwr))
-			tp->ecn_flags &= ~TCP_ECN_OK;
-		/* Fallthrough */
 	case 5:
+		tp->ecn_flags &= ~TCP_ECN_OK;
+		/* Fallthrough as those values diables both ECN types */
 	case 1:
 		tp->ecn_flags &= ~TCP_ACCECN_OK;
 		break;
 	default:
+		if (!(tp->ecn_flags & TCP_ACCECN_OK))
+			/* Anything else than 1 is wrong for classic ECN */
+			tp->ecn_flags &= ~TCP_ECN_OK;
+		else {
+			tcp_accecn_init_counters(tp);
+			if (th->ae && th->cwr)
+				tp->delivered_ce++;
+		}
 		break;
 
-	}
-	if (tp->ecn_flags & TCP_ACCECN_OK) {
-		tcp_accecn_init_counters(tp);
-		if (th->ae && th->cwr)
-			tp->delivered_ce++;
 	}
 }
 

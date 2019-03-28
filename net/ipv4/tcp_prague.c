@@ -161,12 +161,14 @@ static void prague_update_alpha(struct sock *sk, u32 flags)
 		if (tp->ecn_flags & TCP_ACCECN_OK) {
 			const u32 d_ce = tp->delivered_ce - ca->delivered_ce;
 			const u32 d_packets = tp->delivered - ca->delivered;
-			/* TODO(otilmans) figure out a way to get rid of the
-			 * following division in the TCP fast path.
-			 */
-			const u32 avg_psize = acked_bytes / d_packets;
+			if (d_packets && d_ce) {
+				/* TODO(otilmans) figure out a way to get rid of the
+				 * following division in the TCP fast path.
+				 */
+				const u32 avg_psize = acked_bytes / d_packets;
 
-			ca->acked_bytes_ecn += d_ce * avg_psize;
+				ca->acked_bytes_ecn += d_ce * avg_psize;
+			}
 		} else if (sock_net(sk)->ipv4.sysctl_tcp_force_peer_unreliable_ece
 			   && (flags & CA_ACK_ECE)) {
 			/* That fallback force the sending of exactlyone ECE

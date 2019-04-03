@@ -326,7 +326,7 @@ static void tcp_ecn_send_syn(struct sock *sk, struct sk_buff *skb)
 	struct tcp_sock *tp = tcp_sk(sk);
 	bool bpf_needs_ecn = tcp_bpf_ca_needs_ecn(sk);
 	bool use_ecn = sock_net(sk)->ipv4.sysctl_tcp_ecn == 1 ||
-		sock_net(sk)->ipv4.sysctl_tcp_ecn == 4 ||
+		sock_net(sk)->ipv4.sysctl_tcp_ecn == 3 ||
 		tcp_ca_needs_ecn(sk) || bpf_needs_ecn;
 
 	if (!use_ecn) {
@@ -341,7 +341,7 @@ static void tcp_ecn_send_syn(struct sock *sk, struct sk_buff *skb)
 	if (use_ecn) {
 		TCP_SKB_CB(skb)->tcp_flags |= TCPHDR_ECE | TCPHDR_CWR;
 		tp->ecn_flags = TCP_ECN_OK;
-		if (sock_net(sk)->ipv4.sysctl_tcp_ecn == 4) {
+		if (sock_net(sk)->ipv4.sysctl_tcp_ecn == 3) {
 			/* Request AccECN */
 			TCP_SKB_CB(skb)->tcp_res_flags |= TCPHDR_AE;
 			tp->ecn_flags |= TCP_ACCECN_OK;

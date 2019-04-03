@@ -6341,7 +6341,7 @@ static void tcp_ecn_create_request(struct request_sock *req,
 	bool ect, ecn_ok;
 	u32 ecn_ok_dst;
 
-	if (tcp_accecn_syn_requested(th) && net->ipv4.sysctl_tcp_ecn>=4) {
+	if (tcp_accecn_syn_requested(th) && net->ipv4.sysctl_tcp_ecn) {
 		inet_rsk(req)->ecn_ok = 1;
 		inet_rsk(req)->accecn_ok = 1;
 		if (INET_ECN_is_ce(TCP_SKB_CB(skb)->ip_dsfield))
